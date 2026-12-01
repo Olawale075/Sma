@@ -30,6 +30,7 @@ public class TokenPurchaseService {
 
     private static final Logger logger = LoggerFactory.getLogger(TokenPurchaseService.class);
     private static final BigDecimal MAX_TOKEN_QUANTITY = BigDecimal.valueOf(100_000);
+    private static final BigDecimal VAT_RATE = new BigDecimal("7.5");
     private static final BigDecimal AI_TOKEN_PRICE = BigDecimal.TEN;
     private static final BigDecimal SMS_PRICE_PER_TOKEN = BigDecimal.valueOf(100)
             .divide(BigDecimal.valueOf(35), 8, RoundingMode.HALF_UP);
@@ -71,10 +72,13 @@ public class TokenPurchaseService {
         }
 
         BigDecimal quantity = BigDecimal.valueOf(requestedQuantity);
-        BigDecimal amount = calculatePrice(tokenType, quantity);
+        BigDecimal subtotal = calculatePrice(tokenType, quantity);
+        BigDecimal vatAmount = calculateVat(subtotal, VAT_RATE);
+        BigDecimal amount = subtotal.add(vatAmount);
         String reference = UUID.randomUUID().toString();
         TokenPurchase purchase = new TokenPurchase(
-                reference, user.getPhonenumber(), tokenType, quantity, amount);
+                reference, user.getPhonenumber(), tokenType, quantity,
+                subtotal, VAT_RATE, vatAmount, amount);
         purchaseRepository.saveAndFlush(purchase);
 
         JsonNode initiation = tgiPaymentService.initiatePayment(user, reference, amount);
@@ -99,8 +103,8 @@ public class TokenPurchaseService {
         purchase.setTgiPaymentUrl(paymentUrl);
         purchaseRepository.saveAndFlush(purchase);
 
-        return new TokenPurchaseResponse(reference, paymentUrl, tokenType, quantity, amount, "NGN",
-                Status.PENDING, accessCode, initiation);
+        return new TokenPurchaseResponse(reference, paymentUrl, tokenType, quantity,
+                subtotal, VAT_RATE, vatAmount, amount, "NGN", Status.PENDING, accessCode, initiation);
     }
 
     public Page<PaymentSummaryResponse> getPaymentsForUser(String phoneNumber, Pageable pageable) {
@@ -299,6 +303,11 @@ public class TokenPurchaseService {
                 ? quantity.multiply(AI_TOKEN_PRICE)
                 : quantity.multiply(SMS_PRICE_PER_TOKEN);
         return amount.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    static BigDecimal calculateVat(BigDecimal subtotal, BigDecimal vatRate) {
+        return subtotal.multiply(vatRate)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
     }
 
     private TokenPurchase getOwnedPurchase(String phoneNumber, String transactionReference) {

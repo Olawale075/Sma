@@ -42,7 +42,7 @@ class TokenPurchaseServiceTest {
         user.setEmail("frank@example.com");
 
         when(usersRepository.findById(phoneNumber)).thenReturn(Optional.of(user));
-        when(tgiPaymentService.initiatePayment(eq(user), anyString(), eq(new BigDecimal("30.00"))))
+        when(tgiPaymentService.initiatePayment(eq(user), anyString(), eq(new BigDecimal("32.25"))))
                 .thenAnswer(invocation -> {
                     var response = new ObjectMapper().createObjectNode();
                     response.put("status", true);
@@ -50,7 +50,7 @@ class TokenPurchaseServiceTest {
                             .put("transactionReference", invocation.<String>getArgument(1))
                             .put("accessCode", "test-access-code")
                             .put("url", "https://merchant.tgipay.com/pay-now/test-access-code")
-                            .put("amount", 30.00)
+                            .put("amount", 32.25)
                             .put("currency", "NGN");
                     return response;
                 });
@@ -60,12 +60,15 @@ class TokenPurchaseServiceTest {
         var purchaseCaptor = forClass(TokenPurchase.class);
         var referenceCaptor = forClass(String.class);
 
-        assertEquals(new BigDecimal("30.00"), response.getAmount());
+        assertEquals(new BigDecimal("30.00"), response.getSubtotal());
+        assertEquals(new BigDecimal("7.5"), response.getVatRate());
+        assertEquals(new BigDecimal("2.25"), response.getVatAmount());
+        assertEquals(new BigDecimal("32.25"), response.getAmount());
         assertEquals("https://merchant.tgipay.com/pay-now/test-access-code", response.getPaymentUrl());
         assertEquals("test-access-code", response.getAccessCode());
         verify(usersRepository).findById(phoneNumber);
         verify(tgiPaymentService).initiatePayment(eq(user), referenceCaptor.capture(),
-                eq(new BigDecimal("30.00")));
+                eq(new BigDecimal("32.25")));
         assertEquals(referenceCaptor.getValue(), response.getTgiInitiationResponse()
                 .path("data").path("transactionReference").asText());
         verify(purchaseRepository, org.mockito.Mockito.times(3)).saveAndFlush(purchaseCaptor.capture());
@@ -168,6 +171,14 @@ class TokenPurchaseServiceTest {
                 TokenPurchaseService.calculatePrice(TokenType.SMS_TOKEN, BigDecimal.valueOf(35)));
         assertEquals(new BigDecimal("2.86"),
                 TokenPurchaseService.calculatePrice(TokenType.SMS_TOKEN, BigDecimal.ONE));
+    }
+
+    @Test
+    void calculatesVatRoundedToTwoDecimalPlaces() {
+        assertEquals(new BigDecimal("2.25"),
+                TokenPurchaseService.calculateVat(new BigDecimal("30.00"), new BigDecimal("7.5")));
+        assertEquals(new BigDecimal("0.21"),
+                TokenPurchaseService.calculateVat(new BigDecimal("2.86"), new BigDecimal("7.5")));
     }
 
     @Test

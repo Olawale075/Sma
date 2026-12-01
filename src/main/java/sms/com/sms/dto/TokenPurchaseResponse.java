@@ -12,6 +12,9 @@ public class TokenPurchaseResponse {
     private final String paymentUrl;
     private final TokenType tokenType;
     private final BigDecimal tokenQuantity;
+    private final BigDecimal subtotal;
+    private final BigDecimal vatRate;
+    private final BigDecimal vatAmount;
     private final BigDecimal amount;
     private final String currency;
     private final Status status;
@@ -19,12 +22,16 @@ public class TokenPurchaseResponse {
     private final JsonNode tgiInitiationResponse;
 
     public TokenPurchaseResponse(String transactionReference, String paymentUrl, TokenType tokenType,
-                                 BigDecimal tokenQuantity, BigDecimal amount, String currency, Status status,
+                                 BigDecimal tokenQuantity, BigDecimal subtotal, BigDecimal vatRate,
+                                 BigDecimal vatAmount, BigDecimal amount, String currency, Status status,
                                  String accessCode, JsonNode tgiInitiationResponse) {
         this.transactionReference = transactionReference;
         this.paymentUrl = paymentUrl;
         this.tokenType = tokenType;
         this.tokenQuantity = tokenQuantity;
+        this.subtotal = subtotal;
+        this.vatRate = vatRate;
+        this.vatAmount = vatAmount;
         this.amount = amount;
         this.currency = currency;
         this.status = status;
@@ -46,6 +53,18 @@ public class TokenPurchaseResponse {
 
     public BigDecimal getTokenQuantity() {
         return tokenQuantity;
+    }
+
+    public BigDecimal getSubtotal() {
+        return subtotal;
+    }
+
+    public BigDecimal getVatRate() {
+        return vatRate;
+    }
+
+    public BigDecimal getVatAmount() {
+        return vatAmount;
     }
 
     public BigDecimal getAmount() {

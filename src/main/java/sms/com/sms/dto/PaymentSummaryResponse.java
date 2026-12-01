@@ -13,6 +13,9 @@ public class PaymentSummaryResponse {
     private final String phoneNumber;
     private final TokenType tokenType;
     private final BigDecimal tokenQuantity;
+    private final BigDecimal subtotal;
+    private final BigDecimal vatRate;
+    private final BigDecimal vatAmount;
     private final BigDecimal amount;
     private final String currency;
     private final TokenPurchaseStatus status;
@@ -23,6 +26,9 @@ public class PaymentSummaryResponse {
         this.phoneNumber = purchase.getPhoneNumber();
         this.tokenType = purchase.getTokenType();
         this.tokenQuantity = purchase.getTokenQuantity();
+        this.subtotal = purchase.getSubtotal();
+        this.vatRate = purchase.getVatRate();
+        this.vatAmount = purchase.getVatAmount();
         this.amount = purchase.getAmount();
         this.currency = "NGN";
         this.status = purchase.getStatus();
@@ -43,6 +49,18 @@ public class PaymentSummaryResponse {
 
     public BigDecimal getTokenQuantity() {
         return tokenQuantity;
+    }
+
+    public BigDecimal getSubtotal() {
+        return subtotal;
+    }
+
+    public BigDecimal getVatRate() {
+        return vatRate;
+    }
+
+    public BigDecimal getVatAmount() {
+        return vatAmount;
     }
 
     public BigDecimal getAmount() {

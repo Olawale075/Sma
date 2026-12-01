@@ -13,6 +13,8 @@ function TokenPurchase() {
   const price = tokenType === "AI_TOKEN"
     ? quantityNumber * 10
     : Number((quantityNumber * 100 / 35).toFixed(2));
+  const vat = Number((price * 0.075).toFixed(2));
+  const total = Number((price + vat).toFixed(2));
 
   async function startPurchase(event) {
     event.preventDefault();
@@ -56,7 +58,7 @@ function TokenPurchase() {
     <section className="rounded-2xl bg-white p-6 shadow-sm">
       <h2 className="text-xl font-semibold text-gray-800">Buy tokens</h2>
       <p className="mt-2 text-sm text-gray-500">
-        Choose your token type and quantity. The server calculates the NGN price and creates your TGI checkout.
+        Choose your token type and quantity. Nigerian VAT (7.5%) is added to the token price.
       </p>
 
       <PaymentReturnNotice />
@@ -89,9 +91,13 @@ function TokenPurchase() {
           />
         </label>
 
-        <p className="text-sm font-medium text-gray-700">
-          Estimated price: ₦{Number.isFinite(price) ? price.toFixed(2) : "0.00"}
-        </p>
+        <div className="space-y-1 text-sm text-gray-700">
+          <p>Subtotal: ₦{Number.isFinite(price) ? price.toFixed(2) : "0.00"}</p>
+          <p>VAT (7.5%): ₦{Number.isFinite(vat) ? vat.toFixed(2) : "0.00"}</p>
+          <p className="font-semibold">
+            Total: ₦{Number.isFinite(total) ? total.toFixed(2) : "0.00"}
+          </p>
+        </div>
         <button
           className="w-full rounded-lg bg-green-700 px-4 py-3 font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-60"
           type="submit"
