@@ -1,5 +1,6 @@
 package sms.com.sms.config;
 
+import org.springframework.http.HttpMethod;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -43,7 +44,15 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/payments/callback").permitAll()
                         .requestMatchers(
+                                "/api/detect/**"
+                        ).authenticated()
+                        .requestMatchers("/api/detections/**").authenticated()
+                        .requestMatchers(
+                                "/payments/callback",
+                                "/payments/webhook",
                                 "/user/sendOtp/**",
                                 "/user/CreateUser/**",
                                 "/user/auth/login",
@@ -63,11 +72,12 @@ public class SecurityConfig {
                                 "/index.html",
                                 "/",
                                 "/css/**",
-                                "/js/**",
-                                "/api/detect/**"
-
+                                "/js/**"
                         )
                         .permitAll()
+                        .requestMatchers("/payments/admin/**").hasAuthority("ROLE_ADMIN")
+                        .requestMatchers("/payments/initiate", "/payments/status/**").authenticated()
+                        .requestMatchers("/payments/**").authenticated()
                         .requestMatchers("/user/admin/**").hasAuthority("ROLE_ADMIN")
                         .requestMatchers("/gas-detectors/user/**", "/api/sensor-readings/**").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN")
                         .requestMatchers("/gas-detectors/admin/**").hasAuthority("ROLE_ADMIN")
@@ -120,8 +130,11 @@ public class SecurityConfig {
                 "http://localhost:*",
                 "http://127.0.0.1:*",
                 "http://192.168.*:*",
+                "https://fireeyes-v2.vercel.app",
+                "https://fireeyes-detector-ib01.onrender.com",
                 "https://crop-disease-detector-8nqt.onrender.com",
-                "https://crop-detect-aq7x.onrender.com"
+                "https://crop-detect-aq7x.onrender.com",
+                "https://agriai-elg2.onrender.com"
         ));
 
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));

@@ -30,12 +30,9 @@ public class CropDeceaseDetector {
     @Id
     @Column(name = "mac_address", nullable = false, unique = true)
     private String macAddress;
-
     // ==================================================
     // SENSOR DATA
     // ==================================================
-
-
     @Column(name = "co2")
     private Double co2;
 
@@ -47,6 +44,9 @@ public class CropDeceaseDetector {
     // ==================================================
     @Column(name = "co2_threshold")
     private Double co2Threshold;
+
+    @Column(name = "detection_interval")
+    private Integer detectionInterval;
 
     @Column(name = "wifi_ssid")
     private String wifiSsid;

@@ -23,7 +23,9 @@ import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 import sms.com.sms.ObjectDetectionService;
+import sms.com.sms.enums.Language;
 import sms.com.sms.repository.GasDetectorRepository;
+import sms.com.sms.repository.UsersRepository;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -95,6 +97,9 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
     private final ConcurrentHashMap<String, String> deviceFocus =
             new ConcurrentHashMap<>();
 
+    private final ConcurrentHashMap<String, Language> deviceLanguages =
+            new ConcurrentHashMap<>();
+
     private final ConcurrentHashMap<String, AtomicBoolean> detectionRunning =
             new ConcurrentHashMap<>();
 
@@ -126,15 +131,18 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
      * ============================================================ */
 
     private final GasDetectorRepository gasDetectorRepository;
+    private final UsersRepository usersRepository;
 
     public CameraWebSocketHandler(
             ObjectMapper objectMapper,
             @Lazy ObjectDetectionService objectDetectionService,
-            GasDetectorRepository gasDetectorRepository
+            GasDetectorRepository gasDetectorRepository,
+            UsersRepository usersRepository
     ) {
         this.objectMapper = objectMapper;
         this.objectDetectionService = objectDetectionService;
         this.gasDetectorRepository = gasDetectorRepository;
+        this.usersRepository = usersRepository;
     }
 
     /* ============================================================
@@ -235,6 +243,7 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
                     session, SEND_TIME_LIMIT_MS, SEND_BUFFER_SIZE_LIMIT));
             deviceLocations.putIfAbsent(effectiveDeviceId, "Unknown");
             deviceFocus.putIfAbsent(effectiveDeviceId, "General");
+            deviceLanguages.putIfAbsent(effectiveDeviceId, getStoredLanguage(effectiveDeviceId));
             detectionRunning.computeIfAbsent(effectiveDeviceId, k -> new AtomicBoolean(false));
             frameCounters.computeIfAbsent(effectiveDeviceId, k -> new AtomicLong());
             log.info("Camera connection identified from path: {} -> session {}", effectiveDeviceId, sessionId);
@@ -278,6 +287,7 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
                 case "status":         sendStatus(session);                  break;
                 case "get_sensor":     handleGetSensor(session, json);       break;
                 case "sensor_data":    handleSensorData(session, json);      break;
+                case "set_language":   handleSetLanguage(session, json);    break;
                 case "flash_on":
                 case "flash_off":
                 case "set_resolution":
@@ -354,6 +364,18 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
                 json.path("cropType").asText(null),
                 "General"
         );
+        Language requestedLanguage;
+        try {
+            String languageCode = firstNonBlank(json.path("language").asText(null), null);
+            requestedLanguage = languageCode == null ? null : Language.fromCode(languageCode);
+        } catch (IllegalArgumentException e) {
+            sendError(session, "Unsupported language. Use en, yo, or fr.");
+            return;
+        }
+        Language userLanguage = getLinkedUsersPreferredLanguage(deviceId);
+        Language language = userLanguage != null
+                ? userLanguage
+                : requestedLanguage != null ? requestedLanguage : Language.YO;
 
         boolean isCamera =
                 deviceType.equalsIgnoreCase("ESP32-CAM") ||
@@ -386,6 +408,7 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
 
             deviceLocations.put(deviceId, location);
             deviceFocus.put(deviceId, focus);
+            deviceLanguages.put(deviceId, language);
 
             detectionRunning.computeIfAbsent(deviceId, k -> new AtomicBoolean(false));
             frameCounters.computeIfAbsent(deviceId, k -> new AtomicLong());
@@ -404,6 +427,7 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
             response.put("role",      "camera");
             response.put("location",  location);
             response.put("focus",     focus);
+            response.put("language",  language.getCode());
             response.put("message",   "Camera registered successfully");
             response.put("timestamp", Instant.now().toString());
 
@@ -429,6 +453,55 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
 
         sendJson(safeDashboard, response);
         sendCurrentStatus(safeDashboard);
+    }
+
+    private void handleSetLanguage(WebSocketSession session, JsonNode json) {
+        String deviceId = getRequestedDevice(session, json);
+        String languageCode = firstNonBlank(json.path("language").asText(null), null);
+        if (deviceId == null || deviceId.isBlank()) {
+            sendError(session, "deviceId is required");
+            return;
+        }
+        if (languageCode == null) {
+            sendError(session, "language is required");
+            return;
+        }
+
+        Language language;
+        try {
+            language = Language.fromCode(languageCode);
+        } catch (IllegalArgumentException e) {
+            sendError(session, "Unsupported language. Use en, yo, or fr.");
+            return;
+        }
+
+        deviceLanguages.put(deviceId, language);
+
+        ObjectNode response = objectMapper.createObjectNode();
+        response.put("type", "language_updated");
+        response.put("deviceId", deviceId);
+        response.put("language", language.getCode());
+        sendJson(session, response);
+    }
+
+    private Language getStoredLanguage(String deviceId) {
+        Language userLanguage = getLinkedUsersPreferredLanguage(deviceId);
+        if (userLanguage != null) {
+            return userLanguage;
+        }
+        return deviceLanguages.getOrDefault(deviceId, Language.YO);
+    }
+
+    private Language getLinkedUsersPreferredLanguage(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return null;
+        }
+        List<Language> preferences = usersRepository.findByCropDeceaseDetectors_MacAddress(deviceId).stream()
+                .map(user -> user.getPreferredLanguage())
+                .filter(language -> language != null)
+                .distinct()
+                .toList();
+        return preferences.size() == 1 ? preferences.get(0) : null;
     }
 
     /* ============================================================
@@ -733,6 +806,8 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
 
             String location = deviceLocations.getOrDefault(deviceId, "Unknown");
             String focus    = deviceFocus.getOrDefault(deviceId, "General");
+            Language language = getStoredLanguage(deviceId);
+            deviceLanguages.put(deviceId, language);
 
             byte[] frameForAI = frame.clone();
 
@@ -742,7 +817,7 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
                             deviceId, frameForAI.length);
 
                     objectDetectionService.processAndSendDetection(
-                            frameForAI, deviceId, location, focus);
+                            frameForAI, deviceId, location, focus, language);
 
                 } catch (Exception e) {
                     log.error("AI detection failed for device {}", deviceId, e);
@@ -771,6 +846,9 @@ public class CameraWebSocketHandler extends AbstractWebSocketHandler {
             camera.put("deviceId",  deviceId);
             camera.put("location",  deviceLocations.getOrDefault(deviceId, "Unknown"));
             camera.put("focus",     deviceFocus.getOrDefault(deviceId, "General"));
+            Language language = getStoredLanguage(deviceId);
+            deviceLanguages.put(deviceId, language);
+            camera.put("language", language.getCode());
             camera.put("connected", isCameraConnected(deviceId));
             camera.put("frames",    frameCounters
                     .getOrDefault(deviceId, new AtomicLong(0)).get());

@@ -621,6 +621,18 @@
             </div>
 
             <div class="field-wrap">
+                <label class="stat-label" for="languageSelect" style="display:block; margin-bottom:6px;">
+                    AI response language
+                </label>
+                <select id="languageSelect" class="field-input" onchange="onLanguageChange(this.value)">
+                    <option value="en">English</option>
+                    <option value="yo">Yoruba</option>
+                    <option value="fr">French</option>
+                </select>
+                <div class="field-hint">Applies to AI descriptions, summaries, and recommendations.</div>
+            </div>
+
+            <div class="field-wrap">
                 <label class="stat-label" for="detectionIntervalInput" style="display:block; margin-bottom:6px;">
                     Detection interval (ms)
                 </label>
@@ -813,12 +825,16 @@
     /* ================================================================
      *  CONFIG
      * ================================================================ */
-    const BACKEND_HOST = "crop-disease-detector-8nqt.onrender.com";
+    const BACKEND_HOST = "fireeyes-detector-ib01.onrender.com";
 
     const API_URL = "https://" + BACKEND_HOST;
 
     const LOCATION  = "Field_A";
     let   FOCUS     = "General";   // universal by default
+    const LANGUAGE_STORAGE_KEY = "smartEyes.aiLanguage";
+    const SUPPORTED_LANGUAGES = ["en", "yo", "fr"];
+    let AI_LANGUAGE = localStorage.getItem(LANGUAGE_STORAGE_KEY) || "yo";
+    if (!SUPPORTED_LANGUAGES.includes(AI_LANGUAGE)) AI_LANGUAGE = "yo";
 
     /* ----------------------------------------------------------------
      *  MAC ADDRESS
@@ -1215,12 +1231,13 @@
             macAddress: MAC_ADDRESS || "",   // <-- MAC field
             location: LOCATION,
             focus: FOCUS,
+            language: AI_LANGUAGE,
             cropType: FOCUS                  // legacy alias
         };
 
         socket.send(JSON.stringify(message));
         addLog("info",
-            `Registered device (focus: ${FOCUS}${MAC_ADDRESS ? ", MAC " + MAC_ADDRESS : ""})`);
+            `Registered device (focus: ${FOCUS}, language: ${AI_LANGUAGE}${MAC_ADDRESS ? ", MAC " + MAC_ADDRESS : ""})`);
     }
 
     function onFocusChange(value) {
@@ -1238,6 +1255,27 @@
             addLog("info", "Focus changed → " + FOCUS);
             showToast("AI focus: " + FOCUS, "info");
         }
+    }
+
+    function onLanguageChange(value) {
+        if (!SUPPORTED_LANGUAGES.includes(value)) {
+            showToast("Select a supported AI language", "error");
+            $("languageSelect").value = AI_LANGUAGE;
+            return;
+        }
+
+        AI_LANGUAGE = value;
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, AI_LANGUAGE);
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+                type: "set_language",
+                language: AI_LANGUAGE,
+                deviceId: getDeviceId(),
+                device_id: getDeviceId()
+            }));
+        }
+        addLog("info", "AI response language changed to " + AI_LANGUAGE);
+        showToast("AI language: " + $("languageSelect").selectedOptions[0].text, "info");
     }
 
     function onDetectionIntervalChange(value) {
@@ -1295,6 +1333,11 @@
                     localStorage.setItem(MAC_STORAGE_KEY, MAC_ADDRESS);
                     updateMacUI();
                     addLog("mac", "MAC synced from server: " + MAC_ADDRESS);
+                }
+                if (SUPPORTED_LANGUAGES.includes(json.language)) {
+                    AI_LANGUAGE = json.language;
+                    localStorage.setItem(LANGUAGE_STORAGE_KEY, AI_LANGUAGE);
+                    $("languageSelect").value = AI_LANGUAGE;
                 }
                 addLog("success",
                     "Device registered successfully" +
@@ -1752,6 +1795,7 @@
             formData.append("macAddress", MAC_ADDRESS || "");
             formData.append("focus", FOCUS);
             formData.append("cropType", FOCUS);     // legacy alias
+            formData.append("language", AI_LANGUAGE);
 
             const response = await fetch(API_URL + "/api/detect/image", {
                 method: "POST",
@@ -1814,6 +1858,7 @@
     $("cropTypeValue").textContent = FOCUS;
     $("headerFocusPill").textContent = "Focus: " + FOCUS;
     $("detectionIntervalInput").value = DETECTION_INTERVAL_MS;
+    $("languageSelect").value = AI_LANGUAGE;
 
     // MAC + DEVICE_ID initialization
     updateMacUI();

@@ -1,5 +1,6 @@
 package sms.com.sms.controller;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -162,8 +163,7 @@ private  final EmailVerificationService emailVerificationService;
             return ResponseEntity.status(401).body("Invalid credentials: " + e.getMessage());
         } catch (Exception e) {
             e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Login failed due to a server error.");
+            return ResponseEntity.status(403).body("Forbidden: " + e.getMessage());
         }
     }
 
@@ -184,7 +184,7 @@ private  final EmailVerificationService emailVerificationService;
   
 
     @Operation(summary = "CreateUser")
-    @PostMapping("CreateUser")
+    @PostMapping("/CreateUser")
     public ResponseEntity<String> createUser(@RequestBody RegisterRequest user) {
 
         return service.verifyOtpAndCreateUser(user);
@@ -198,6 +198,18 @@ public ResponseEntity<?> getUserGasDetails(@RequestParam String phoneNumber, @Re
             .map(ResponseEntity::ok)
             .orElse(ResponseEntity.notFound().build());
 }
+
+    @Operation(summary = "Update detector interval and language for the authenticated user")
+    @PutMapping("/detectors/{macAddress}/detection-interval")
+    public ResponseEntity<DetectorDTO> updateDetectorDetectionInterval(
+            @PathVariable String macAddress,
+            @Valid @RequestBody DetectionIntervalRequest request) {
+        String phoneNumber = SecurityContextHolder.getContext().getAuthentication().getName();
+        Optional<DetectorDTO> updated = service.updateDetectorDetectionInterval(
+                phoneNumber, macAddress, request.getDetectionInterval(), request.getPreferredLanguage());
+        return updated.map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
     @Operation(summary = "Get the User with the Phone Number")
     @GetMapping("/{phoneNumber}")
     public ResponseEntity<UseResponse> getUser(@PathVariable String phoneNumber) {
@@ -231,10 +243,10 @@ public ResponseEntity<?> getUserGasDetails(@RequestParam String phoneNumber, @Re
         return service.sendOtp(to);
     }
 
-    // @GetMapping("/{phone}")
-    // public Users getUserWithDetectors(@PathVariable String phone) {
-    // Users user = usersRepository.findById(phone)
-    // .orElseThrow(() -> new RuntimeException("User not found"));
-    // return user;
-    // }
+//     @GetMapping("/{phone}")
+//     public Users getUserWithDetectors(@PathVariable String phone) {
+//     Users user = usersRepository.findById(phone)
+//     .orElseThrow(() -> new RuntimeException("User not found"));
+//     return user;
+//     }
 }

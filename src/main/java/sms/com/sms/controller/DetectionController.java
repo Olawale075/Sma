@@ -4,13 +4,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import sms.com.sms.ObjectDetectionService;
+import sms.com.sms.enums.Language;
 import sms.com.sms.model.CropDeceaseDetector;
 import sms.com.sms.model.Users;
 import sms.com.sms.repository.GasDetectorRepository;
 import sms.com.sms.repository.UsersRepository;
+import sms.com.sms.service.DetectionHistoryService;
 import sms.com.sms.service.EmailService;
 
 import java.io.IOException;
@@ -36,23 +39,31 @@ public class DetectionController {
     private final EmailService emailService;
     private final UsersRepository usersRepository;
     private final GasDetectorRepository gasDetectorRepository;
+    private final DetectionHistoryService detectionHistoryService;
 
     public DetectionController(ObjectDetectionService detectionService, EmailService emailService,
-                              UsersRepository usersRepository, GasDetectorRepository gasDetectorRepository) {
+                              UsersRepository usersRepository, GasDetectorRepository gasDetectorRepository,
+                              DetectionHistoryService detectionHistoryService) {
         this.detectionService = detectionService;
         this.emailService = emailService;
         this.usersRepository = usersRepository;
         this.gasDetectorRepository = gasDetectorRepository;
+        this.detectionHistoryService = detectionHistoryService;
     }
 
     @PostMapping("/image")
     public ResponseEntity<?> detectImage(
+
             @RequestParam("image") MultipartFile image,
+
             @RequestParam(value = "focus", required = false) String focus,
             @RequestParam(value = "cropType", required = false) String legacyCropType,
             @RequestParam(value = "email", required = false) String email,
             @RequestParam(value = "deviceId", required = false) String deviceId,
-            @RequestParam(value = "location", required = false) String location) {
+            @RequestParam(value = "location", required = false) String location,
+            @RequestParam(value = "language", required = false) String languageCode,
+            @RequestParam(value = "temperature", required = false) Double temperature,
+            @RequestParam(value = "humidity", required = false) Double humidity) {
 
         // ---- validation ----
         if (image == null || image.isEmpty()) {
@@ -65,6 +76,12 @@ public class DetectionController {
         if (contentType == null || !contentType.startsWith("image/")) {
             return badRequest("unsupported content type: " + contentType);
         }
+        if (temperature != null && (!Double.isFinite(temperature) || temperature < -50 || temperature > 80)) {
+            return badRequest("temperature must be between -50 and 80 degrees Celsius");
+        }
+        if (humidity != null && (!Double.isFinite(humidity) || humidity < 0 || humidity > 100)) {
+            return badRequest("humidity must be between 0 and 100 percent");
+        }
 
         // ---- resolve focus (new field first, legacy fallback) ----
         String effectiveFocus =
@@ -72,28 +89,71 @@ public class DetectionController {
                         : isNotBlank(legacyCropType) ? legacyCropType.trim()
                           : DEFAULT_FOCUS;
 
+        Language requestedLanguage;
         try {
-            ResponseEntity<Map<String, Object>> tokenCheck = deductAiTokenForPrompt(email, deviceId);
-            if (tokenCheck != null) {
-                return tokenCheck;
+            requestedLanguage = isNotBlank(languageCode)
+                    ? Language.fromCode(languageCode)
+                    : null;
+        } catch (IllegalArgumentException e) {
+            return badRequest("Unsupported language: " + languageCode + ". Use en, yo, or fr.");
+        }
+        try {
+            Users user = getAuthenticatedUser();
+            if (user == null) {
+                return ResponseEntity.status(401).body(Map.of(
+                        "success", false,
+                        "error", "Please sign in to analyze an image."));
+            }
+            Language language = user.getPreferredLanguage();
+            if (language == null) {
+                language = getDetectorLanguage(deviceId);
+            }
+            if (language == null) {
+                language = requestedLanguage == null ? Language.YO : requestedLanguage;
+            }
+            if (user.getAITokenBalance().compareTo(BigDecimal.TEN) < 0) {
+                return ResponseEntity.status(402).body(Map.of(
+                        "success", false,
+                        "error", "Insufficient AI token balance. Please top up your AITokenBalance."));
             }
 
             List<ObjectDetectionService.DetectionResult> results =
                     detectionService.detectEverything(
                             image.getBytes(),
                             effectiveFocus,
-                            FRONTEND_MAX_GEMINI_ATTEMPTS);
+                            language,
+                            FRONTEND_MAX_GEMINI_ATTEMPTS,
+                            temperature,
+                            humidity);
+
+            if (results.isEmpty()) {
+                return serverError("The analysis did not return any results");
+            }
+            if (!detectionHistoryService.chargeAndSave(
+                    user.getPhonenumber(), deviceId, location, effectiveFocus, language.getCode(),
+                    temperature, humidity, results)) {
+                return ResponseEntity.status(402).body(Map.of(
+                        "success", false,
+                        "error", "Insufficient AI token balance. Please top up your AITokenBalance."));
+            }
 
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);
             response.put("count", results.size());
             response.put("focus", effectiveFocus);
+            response.put("language", language.getCode());
+            response.put("temperature", temperature);
+            response.put("humidity", humidity);
+            response.put("summary", results.get(0).summary);
             response.put("cropType", effectiveFocus); // legacy alias
             response.put("aiMode", detectionService.getLastAiModeUsed());
             response.put("aiStack", detectionService.getAiStackInfo());
             response.put("availableAiModes", detectionService.getInstalledAiModes());
             response.put("djlEngines", detectionService.getDjlEngines());
             response.put("results", results);
+            response.put("aiTokenBalance", usersRepository.findByPhonenumber(user.getPhonenumber())
+                    .orElseThrow(() -> new IllegalStateException("User disappeared after token deduction"))
+                    .getAITokenBalance());
 
             if (!results.isEmpty()) {
                 ObjectDetectionService.DetectionResult top = results.get(0);
@@ -104,17 +164,20 @@ public class DetectionController {
                 response.put("confidence", top.probability);
                 response.put("confidencePercent", Math.round(top.probability * 100));
                 response.put("healthStatus", top.healthStatus);
+                response.put("healthStatusLabel", top.healthStatusLabel);
                 response.put("severity", top.severity);
+                response.put("severityDescription", top.severityDescription);
                 response.put("requiresAction",
                         top.severity == ObjectDetectionService.Severity.CRITICAL ||
                                 top.severity == ObjectDetectionService.Severity.HIGH);
+                response.put("topDomainLabel", top.domainLabel);
                 response.put("conditionName", top.conditionName);
                 response.put("treatment", top.treatment != null ? top.treatment : null);
                 response.put("whenToAct", top.whenToAct);
 
                 if (shouldSendCropAlert(results)) {
                     try {
-                        sendCropAlertEmail(image, results, email, deviceId, effectiveFocus, location);
+                        sendCropAlertEmail(image, results, email, deviceId, effectiveFocus, location, language);
                     } catch (Exception ex) {
                         log.warn("Crop alert email could not be sent for image: {}", ex.getMessage());
                     }
@@ -138,49 +201,31 @@ public class DetectionController {
         }
     }
 
-    private ResponseEntity<Map<String, Object>> deductAiTokenForPrompt(String email, String deviceId) {
-        Users user = resolveAuthenticatedUserOrLookup(email, deviceId);
-        if (user == null) {
+    private Language getDetectorLanguage(String deviceId) {
+        if (!isNotBlank(deviceId)) {
+            return null;
+        }
+        List<Language> preferences = usersRepository
+                .findByCropDeceaseDetectors_MacAddress(deviceId.trim()).stream()
+                .map(Users::getPreferredLanguage)
+                .filter(language -> language != null)
+                .distinct()
+                .toList();
+        return preferences.size() == 1 ? preferences.get(0) : null;
+    }
+
+    private Users getAuthenticatedUser() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
             return null;
         }
 
-        BigDecimal balance = user.getAITokenBalance() == null ? BigDecimal.ZERO : user.getAITokenBalance();
-        BigDecimal deduction = BigDecimal.TEN;
-        if (balance.compareTo(deduction) < 0) {
-            Map<String, Object> body = new HashMap<>();
-            body.put("success", false);
-            body.put("error", "Insufficient AI token balance. Please top up your AITokenBalance.");
-            return ResponseEntity.status(402).body(body);
+        String phoneNumber = authentication.getName();
+        if (!isNotBlank(phoneNumber) || "anonymousUser".equals(phoneNumber)) {
+            return null;
         }
 
-        user.setAITokenBalance(balance.subtract(deduction));
-        usersRepository.save(user);
-        return null;
-    }
-
-    private Users resolveAuthenticatedUserOrLookup(String email, String deviceId) {
-        Object principal = SecurityContextHolder.getContext() != null
-                ? SecurityContextHolder.getContext().getAuthentication() != null
-                        ? SecurityContextHolder.getContext().getAuthentication().getPrincipal()
-                        : null
-                : null;
-
-        if (principal instanceof Users) {
-            return (Users) principal;
-        }
-
-        if (isNotBlank(email)) {
-            Users byEmail = usersRepository.findByEmail(email.trim()).orElse(null);
-            if (byEmail != null) {
-                return byEmail;
-            }
-        }
-
-        if (isNotBlank(deviceId)) {
-            return usersRepository.findByPhonenumber(deviceId.trim()).orElse(null);
-        }
-
-        return null;
+        return usersRepository.findByPhonenumber(phoneNumber).orElse(null);
     }
 
     private void sendCropAlertEmail(MultipartFile image,
@@ -188,7 +233,8 @@ public class DetectionController {
                                    String email,
                                    String deviceId,
                                    String focus,
-                                   String location) throws IOException {
+                                   String location,
+                                   Language language) throws IOException {
         if (image == null || image.isEmpty()) {
             return;
         }
@@ -206,25 +252,52 @@ public class DetectionController {
             return;
         }
 
-        String subject = "Crop Alert: " + alertResult.className + " detected";
+        String subject = localized(language,
+                "Crop Alert: " + alertResult.className + " detected",
+                "Ìkìlọ̀ nípa ohun ọ̀gbìn: a rí " + alertResult.className,
+                "Alerte culture : " + alertResult.className + " détecté");
         String imageMimeType = image.getContentType() != null && image.getContentType().startsWith("image/")
                 ? image.getContentType() : "image/jpeg";
         byte[] imageBytes = image.getBytes();
         String imageDataUri = "data:" + imageMimeType + ";base64," + Base64.getEncoder().encodeToString(imageBytes);
 
-        String html = "<h2>Crop health alert</h2>"
-                + "<p><strong>Detected issue:</strong> " + escapeHtml(alertResult.className) + "</p>"
-                + "<p><strong>Severity:</strong> " + alertResult.severity + "</p>"
-                + "<p><strong>Health status:</strong> " + (alertResult.healthStatus != null ? alertResult.healthStatus : "unknown") + "</p>"
-                + "<p><strong>Focus:</strong> " + escapeHtml(focus) + "</p>"
-                + "<p><strong>Location:</strong> " + escapeHtml(location != null ? location : "Not provided") + "</p>"
-                + "<p><strong>Confidence:</strong> " + Math.round(alertResult.probability * 100) + "%</p>"
-                + "<p><strong>Recommendation:</strong> " + escapeHtml(alertResult.treatment != null ? alertResult.treatment : "Please inspect the crop immediately.") + "</p>"
-                + "<p><strong>Action window:</strong> " + escapeHtml(alertResult.whenToAct != null ? alertResult.whenToAct : "Inspect as soon as possible.") + "</p>"
+        String html = "<h2>" + localized(language, "Crop health alert",
+                "Ìkìlọ̀ nípa ìlera ohun ọ̀gbìn", "Alerte sur la santé des cultures") + "</h2>"
+                + "<p><strong>" + localized(language, "Detected issue:", "Ìṣòro tí a rí:", "Problème détecté :")
+                + "</strong> " + escapeHtml(alertResult.className) + "</p>"
+                + "<p><strong>" + localized(language, "Severity:", "Bí ìṣòro náà ṣe le:", "Gravité :")
+                + "</strong> " + escapeHtml(alertResult.severityDescription) + "</p>"
+                + "<p><strong>" + localized(language, "Health status:", "Ipò ìlera:", "État de santé :")
+                + "</strong> " + escapeHtml(alertResult.healthStatusLabel) + "</p>"
+                + "<p><strong>" + localized(language, "Focus:", "Ohun tí a dojú kọ:", "Sujet :")
+                + "</strong> " + escapeHtml(focus) + "</p>"
+                + "<p><strong>" + localized(language, "Location:", "Ibi:", "Emplacement :")
+                + "</strong> " + escapeHtml(location != null ? location
+                        : localized(language, "Not provided", "A kò pèsè", "Non indiqué")) + "</p>"
+                + "<p><strong>" + localized(language, "Confidence:", "Ìgbẹ́kẹ̀lé:", "Niveau de confiance :")
+                + "</strong> " + Math.round(alertResult.probability * 100) + "%</p>"
+                + "<p><strong>" + localized(language, "Recommendation:", "Ìmọ̀ràn:", "Recommandation :")
+                + "</strong> " + escapeHtml(alertResult.treatment != null ? alertResult.treatment
+                        : localized(language, "Please inspect the crop immediately.",
+                                "Jọ̀wọ́ ṣàyẹ̀wò ohun ọ̀gbìn náà lẹ́sẹ̀kẹsẹ̀.",
+                                "Veuillez inspecter la culture immédiatement.")) + "</p>"
+                + "<p><strong>" + localized(language, "Action window:", "Ìgbà ìgbésẹ̀:", "Délai d’action :")
+                + "</strong> " + escapeHtml(alertResult.whenToAct != null ? alertResult.whenToAct
+                        : localized(language, "Inspect as soon as possible.",
+                                "Ṣàyẹ̀wò rẹ̀ ní kíákíá.",
+                                "Inspectez dès que possible.")) + "</p>"
                 + "<div style='margin-top:16px;'><img src='" + imageDataUri + "' alt='Crop alert image' style='max-width:100%; border-radius:8px; border:1px solid #ddd;' /></div>";
 
         emailService.sendEmail(recipient, subject, html);
         log.info("Sent crop alert email to {} for device {} with issue {}", recipient, deviceId, alertResult.className);
+    }
+
+    private String localized(Language language, String english, String yoruba, String french) {
+        return switch (language == null ? Language.YO : language) {
+            case EN -> english;
+            case YO -> yoruba;
+            case FR -> french;
+        };
     }
 
     private String resolveRecipientEmail(String email, String deviceId) {

@@ -153,6 +153,11 @@ public DetectorDTO updateDetectorConfiguration(String macAddress, DetectorDTO up
             detector.setCo2Threshold(updatedData.getCo2Threshold());
             log.info("Updated CO2 threshold: {}", updatedData.getCo2Threshold());
         }
+
+        if (updatedData.getDetectionInterval() != null) {
+            detector.setDetectionInterval(updatedData.getDetectionInterval());
+            log.info("Updated detection interval: {}", updatedData.getDetectionInterval());
+        }
         
 
         if (updatedData.getWifiSsid() != null && !updatedData.getWifiSsid().trim().isEmpty()) {
@@ -165,7 +170,6 @@ public DetectorDTO updateDetectorConfiguration(String macAddress, DetectorDTO up
             detector.setWifiPassword(updatedData.getWifiPassword().trim());
             log.info("Updated WiFi Password");
         }
-
         CropDeceaseDetector saved = detectorRepository.save(detector);
         log.info(" Detector configuration updated successfully");
         
@@ -215,6 +219,11 @@ public DetectorDTO updateDetectorConfiguration(String macAddress, DetectorDTO up
             // validateCo2Threshold(updatedData.getCo2Threshold());
             detector.setCo2Threshold(updatedData.getCo2Threshold());
             log.info("Updated CO2 threshold: {}", updatedData.getCo2Threshold());
+        }
+
+        if (updatedData.getDetectionInterval() != null) {
+            detector.setDetectionInterval(updatedData.getDetectionInterval());
+            log.info("Updated detection interval: {}", updatedData.getDetectionInterval());
         }
         
         if (updatedData.getWifiSsid() != null && !updatedData.getWifiSsid().trim().isEmpty()) {
@@ -285,6 +294,9 @@ public DetectorDTO updateDetectorConfiguration(String macAddress, DetectorDTO up
             }
             if (dto.getStatus() != null) {
                 existing.setStatus(dto.getStatus());
+            }
+            if (dto.getDetectionInterval() != null) {
+                existing.setDetectionInterval(dto.getDetectionInterval());
             }
 
             // === Update linked users ===

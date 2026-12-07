@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import sms.com.sms.dto.*;
+import sms.com.sms.enums.Language;
 import sms.com.sms.enums.UserRole;
 import sms.com.sms.model.CropDeceaseDetector;
 import sms.com.sms.model.Users;
@@ -87,6 +88,7 @@ public class UserServiceImpl implements UserService, UserDetailsService {
                 .farmName(user.getFarmName())
                 .farmLocation(user.getFarmLocation())
                 .farmSize(user.getFarmSize())
+                .preferredLanguage(user.getPreferredLanguage())
                 // .notificationPreference(user.getNotificationPreference())
                 .build();
 
@@ -96,6 +98,43 @@ public class UserServiceImpl implements UserService, UserDetailsService {
         result.setGasDetector(detectorDTO);
 
         return Optional.of(result);
+    }
+
+    @Transactional
+    public Optional<DetectorDTO> updateDetectorDetectionInterval(
+            String phoneNumber, String macAddress, Integer detectionInterval, Language preferredLanguage) {
+        if (detectionInterval == null && preferredLanguage == null) {
+            throw new IllegalArgumentException("Provide a detection interval, language, or both");
+        }
+        if (detectionInterval != null && detectionInterval < 1) {
+            throw new IllegalArgumentException("Detection interval must be at least 1");
+        }
+
+        String normalizedPhone = normalizePhoneNumber(phoneNumber);
+        if (normalizedPhone == null || macAddress == null || macAddress.isBlank()) {
+            return Optional.empty();
+        }
+
+        Users user = repository.findByPhonenumber(normalizedPhone).orElse(null);
+        CropDeceaseDetector detector = gasDetectorRepository.findByMacAddress(macAddress);
+        if (user == null || detector == null || user.getCropDeceaseDetectors() == null
+                || user.getCropDeceaseDetectors().stream()
+                .noneMatch(linkedDetector -> Objects.equals(linkedDetector.getMacAddress(), detector.getMacAddress()))) {
+            return Optional.empty();
+        }
+
+        if (detectionInterval != null) {
+            detector.setDetectionInterval(detectionInterval);
+        }
+        if (preferredLanguage != null) {
+            user.setPreferredLanguage(preferredLanguage);
+        }
+        CropDeceaseDetector saved = gasDetectorRepository.save(detector);
+        repository.save(user);
+        return Optional.of(DetectorDTO.builder()
+                .macAddress(saved.getMacAddress())
+                .detectionInterval(saved.getDetectionInterval())
+                .build());
     }
 
     public boolean isPhonenumberRegistered(String phoneNumber)
@@ -118,7 +157,7 @@ public class UserServiceImpl implements UserService, UserDetailsService {
     public String sendOtp(String phoneNumber) {
 
         if (phoneNumber == null) {
-            throw new IllegalArgumentException("Phone number is required");
+            return "Phone number is required";
         }
 
         if (!phoneNumber.startsWith("234")) {
@@ -126,13 +165,13 @@ public class UserServiceImpl implements UserService, UserDetailsService {
         }
 
         if (isPhonenumberRegistered(phoneNumber)) {
-            throw new IllegalArgumentException("Phone number already used");
+            return "Phone number already used";
         }
 
         String otp = otpService.generateOtp(phoneNumber);
 
         String message = "Dear User, your verification PIN is " + otp +
-                ". Valid for 5 minutes. One-time use only.";
+                ". Valid for 10 minutes. One-time use only.";
 
         return smsService.sendSms(phoneNumber, message);
     }
@@ -152,33 +191,42 @@ public class UserServiceImpl implements UserService, UserDetailsService {
             if (isPhonenumberRegistered(phoneNumber)) {
                 return ResponseEntity.badRequest().body("Phone number already used");
             }
-            if (isEmailRegistered(request.getEmail())) {
+            String email = request.getEmail();
+            if (email != null && !email.isBlank() && isEmailRegistered(email)) {
                 return ResponseEntity.badRequest().body("Email already used");
             }
 
-           if (request.getOtp() == null || request.getOtp().isBlank()) {
-               return ResponseEntity.badRequest().body("OTP is required");
-           }
-            // Uncomment this when ready
-            // if (!otpService.verifyOtp(phoneNumber, request.getOtp())) {
-            //     return ResponseEntity.badRequest().body("Invalid OTP");
-            // }
-           if (!emailVerificationService.verifyOtp(request.getEmail(), request.getOtp())) {
-               return ResponseEntity.badRequest().body("Invalid OTP for email verification");
-           }
+            if (request.getOtp() == null || request.getOtp().isBlank()) {
+                return ResponseEntity.badRequest().body("Phone verification OTP is required");
+            }
+            if (!otpService.verifyOtp(phoneNumber, request.getOtp())) {
+                return ResponseEntity.badRequest().body("Invalid phone verification OTP");
+            }
+
+            boolean emailProvided = email != null && !email.isBlank();
+            if (emailProvided && (request.getEmailOtp() == null || request.getEmailOtp().isBlank())) {
+                return ResponseEntity.badRequest().body("Email verification OTP is required");
+            }
+            boolean emailVerified = !emailProvided;
+            if (emailProvided) {
+                emailVerified = emailVerificationService.verifyOtp(email, request.getEmailOtp());
+            }
+            if (!emailVerified) {
+                return ResponseEntity.badRequest().body("Invalid email verification OTP");
+            }
 
            Users user = Users.builder()
                     .phonenumber(phoneNumber)
                     .name(request.getFullName()) // This should not be null!
-                    .email(request.getEmail())
+                    .email(emailProvided ? email : null)
                     .password(passwordEncoder.encode(request.getPassword()))
                     .role(UserRole.ROLE_USER)
                     .farmName(request.getFarmName())
                     .crop(request.getCrop())
                     .farmSize(request.getFarmSize())
                     .farmLocation(request.getFarmLocation())
-                    .isVerified(false)
-                    .emailVerified(request.getEmail() != null ? false : true)
+                    .isVerified(true)
+                    .emailVerified(emailVerified)
                     .build();
 
             repository.save(user);
@@ -270,7 +318,8 @@ public class UserServiceImpl implements UserService, UserDetailsService {
                         .farmName(user.getFarmName())
                         .farmLocation(user.getFarmLocation())
                         .farmSize(user.getFarmSize())
-                       .notificationPreference(user.getNotificationPreference())
+                        .preferredLanguage(user.getPreferredLanguage())
+                           .notificationPreference(user.getNotificationPreference())
                         .build());
     }
 
@@ -291,6 +340,7 @@ public class UserServiceImpl implements UserService, UserDetailsService {
                 .farmSize(user.get().getFarmSize())
                 .AITokenBalance(user.get().getAITokenBalance())
                 .sMSTokenBalance(user.get().getsMSTokenBalance())
+                .preferredLanguage(user.get().getPreferredLanguage())
                // .notificationPreference(user.get().getNotificationPreference())
                 .build();
         return Optional.ofNullable(userDTO);
@@ -314,6 +364,9 @@ public class UserServiceImpl implements UserService, UserDetailsService {
             if (dto.getNotificationPreference() != null) {
                 existing.setNotificationPreference(dto.getNotificationPreference());
             }
+            if (dto.getPreferredLanguage() != null) {
+                existing.setPreferredLanguage(dto.getPreferredLanguage());
+            }
 repository.save(existing);
             return UserDTO.builder()
                     .phoneNumbers(existing.getPhonenumber())
@@ -323,6 +376,7 @@ repository.save(existing);
                     .farmName(existing.getFarmName())
                     .farmLocation(existing.getFarmLocation())
                     .farmSize(existing.getFarmSize())
+                    .preferredLanguage(existing.getPreferredLanguage())
                    .notificationPreference(existing.getNotificationPreference())
                     .build();
         });
