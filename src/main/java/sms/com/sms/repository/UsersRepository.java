@@ -44,4 +44,10 @@ public interface UsersRepository extends JpaRepository<Users, String> {
       "then :amount else u.sMSTokenBalance + :amount end " +
       "where u.phonenumber = :phoneNumber")
   int creditSmsTokens(@Param("phoneNumber") String phoneNumber, @Param("amount") java.math.BigDecimal amount);
+
+  @Modifying
+  @Transactional
+  @Query("update Users u set u.sMSTokenBalance = u.sMSTokenBalance - :amount " +
+      "where u.phonenumber = :phoneNumber and u.sMSTokenBalance >= :amount")
+  int deductSmsTokens(@Param("phoneNumber") String phoneNumber, @Param("amount") java.math.BigDecimal amount);
 }

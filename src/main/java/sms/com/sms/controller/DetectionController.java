@@ -15,9 +15,11 @@ import sms.com.sms.repository.GasDetectorRepository;
 import sms.com.sms.repository.UsersRepository;
 import sms.com.sms.service.DetectionHistoryService;
 import sms.com.sms.service.EmailService;
+import sms.com.sms.service.SmsService;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -34,21 +36,24 @@ public class DetectionController {
     private static final int FRONTEND_MAX_GEMINI_ATTEMPTS = 2;
     private static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024; // 10 MB
     private static final String DEFAULT_FOCUS = "General";
+    private static final BigDecimal SMS_TOKENS_PER_ALERT = BigDecimal.ONE;
 
     private final ObjectDetectionService detectionService;
     private final EmailService emailService;
     private final UsersRepository usersRepository;
     private final GasDetectorRepository gasDetectorRepository;
     private final DetectionHistoryService detectionHistoryService;
+    private final SmsService smsService;
 
     public DetectionController(ObjectDetectionService detectionService, EmailService emailService,
                               UsersRepository usersRepository, GasDetectorRepository gasDetectorRepository,
-                              DetectionHistoryService detectionHistoryService) {
+                              DetectionHistoryService detectionHistoryService, SmsService smsService) {
         this.detectionService = detectionService;
         this.emailService = emailService;
         this.usersRepository = usersRepository;
         this.gasDetectorRepository = gasDetectorRepository;
         this.detectionHistoryService = detectionHistoryService;
+        this.smsService = smsService;
     }
 
     @PostMapping("/image")
@@ -112,9 +117,7 @@ public class DetectionController {
                 language = requestedLanguage == null ? Language.YO : requestedLanguage;
             }
             if (user.getAITokenBalance().compareTo(BigDecimal.TEN) < 0) {
-                return ResponseEntity.status(402).body(Map.of(
-                        "success", false,
-                        "error", "Insufficient AI token balance. Please top up your AITokenBalance."));
+                return insufficientTokens(user.getAITokenBalance());
             }
 
             List<ObjectDetectionService.DetectionResult> results =
@@ -132,13 +135,18 @@ public class DetectionController {
             if (!detectionHistoryService.chargeAndSave(
                     user.getPhonenumber(), deviceId, location, effectiveFocus, language.getCode(),
                     temperature, humidity, results)) {
-                return ResponseEntity.status(402).body(Map.of(
-                        "success", false,
-                        "error", "Insufficient AI token balance. Please top up your AITokenBalance."));
+                BigDecimal currentBalance = usersRepository.findByPhonenumber(user.getPhonenumber())
+                        .map(Users::getAITokenBalance)
+                        .orElse(BigDecimal.ZERO);
+                return insufficientTokens(currentBalance);
             }
 
             Map<String, Object> response = new HashMap<>();
+            List<String> warnings = new ArrayList<>();
             response.put("success", true);
+            response.put("aiTokensAvailable", true);
+            response.put("aiTokensUsed", BigDecimal.TEN);
+            response.put("warnings", warnings);
             response.put("count", results.size());
             response.put("focus", effectiveFocus);
             response.put("language", language.getCode());
@@ -177,9 +185,37 @@ public class DetectionController {
 
                 if (shouldSendCropAlert(results)) {
                     try {
-                        sendCropAlertEmail(image, results, email, deviceId, effectiveFocus, location, language);
+                        String recipientEmail = isNotBlank(user.getEmail()) ? user.getEmail() : email;
+                        sendCropAlertEmail(image, results, recipientEmail,
+                                deviceId, effectiveFocus, location, language);
                     } catch (Exception ex) {
                         log.warn("Crop alert email could not be sent for image: {}", ex.getMessage());
+                    }
+
+                    if (usersRepository.deductSmsTokens(user.getPhonenumber(), SMS_TOKENS_PER_ALERT) == 0) {
+                        BigDecimal smsBalance = usersRepository.findByPhonenumber(user.getPhonenumber())
+                                .map(Users::getsMSTokenBalance)
+                                .orElse(BigDecimal.ZERO);
+                        response.put("smsTokensAvailable", false);
+                        response.put("smsTokenBalance", smsBalance);
+                        response.put("requiredSmsTokens", SMS_TOKENS_PER_ALERT);
+                        warnings.add("Warning: insufficient SMS token balance. "
+                                + "SMS alert was not sent; please top up your SMS tokens.");
+                        log.warn("Crop alert SMS skipped for user {} because SMS token balance is insufficient",
+                                user.getPhonenumber());
+                    } else {
+                        response.put("smsTokensAvailable", true);
+                        response.put("smsTokensUsed", SMS_TOKENS_PER_ALERT);
+                        BigDecimal smsBalance = usersRepository.findByPhonenumber(user.getPhonenumber())
+                                .map(Users::getsMSTokenBalance)
+                                .orElse(BigDecimal.ZERO);
+                        response.put("smsTokenBalance", smsBalance);
+                        try {
+                            sendCropAlertSms(results, user.getPhonenumber(), location, language);
+                        } catch (Exception ex) {
+                            log.warn("Crop alert SMS could not be sent for user {}: {}",
+                                    user.getPhonenumber(), ex.getMessage());
+                        }
                     }
                 }
             }
@@ -241,6 +277,7 @@ public class DetectionController {
 
         String recipient = resolveRecipientEmail(email, deviceId);
         if (recipient == null || recipient.isBlank()) {
+            log.warn("Crop alert email skipped because no recipient email is available");
             return;
         }
 
@@ -288,8 +325,42 @@ public class DetectionController {
                                 "Inspectez dès que possible.")) + "</p>"
                 + "<div style='margin-top:16px;'><img src='" + imageDataUri + "' alt='Crop alert image' style='max-width:100%; border-radius:8px; border:1px solid #ddd;' /></div>";
 
-        emailService.sendEmail(recipient, subject, html);
-        log.info("Sent crop alert email to {} for device {} with issue {}", recipient, deviceId, alertResult.className);
+        if (emailService.sendEmail(recipient, subject, html)) {
+            log.info("Sent crop alert email to {} for device {} with issue {}",
+                    recipient, deviceId, alertResult.className);
+        } else {
+            log.warn("Crop alert email delivery failed for {}", recipient);
+        }
+    }
+
+    private void sendCropAlertSms(List<ObjectDetectionService.DetectionResult> results,
+                                  String phoneNumber,
+                                  String location,
+                                  Language language) {
+        ObjectDetectionService.DetectionResult alertResult = results.stream()
+                .filter(this::isCropAlertResult)
+                .findFirst()
+                .orElse(null);
+        if (alertResult == null || !isNotBlank(phoneNumber)) {
+            return;
+        }
+
+        String message = localized(language,
+                "Crop alert: ", "Ìkìlọ̀ nípa ohun ọ̀gbìn: ", "Alerte culture : ")
+                + alertResult.className + ". "
+                + localized(language, "Health: ", "Ipò ìlera: ", "État de santé : ")
+                + alertResult.healthStatusLabel + ". "
+                + localized(language, "Severity: ", "Bí ìṣòro náà ṣe le: ", "Gravité : ")
+                + alertResult.severityDescription + ". "
+                + localized(language, "Location: ", "Ibi: ", "Emplacement : ")
+                + (isNotBlank(location) ? location : localized(language, "Not provided", "A kò pèsè", "Non indiqué"));
+
+        String result = smsService.sendSms(phoneNumber, message);
+        if (result != null && result.startsWith("SMS sending failed:")) {
+            log.warn("Crop alert SMS failed for user {}: {}", phoneNumber, result);
+            return;
+        }
+        log.info("Sent crop alert SMS to {} for issue {}", phoneNumber, alertResult.className);
     }
 
     private String localized(Language language, String english, String yoruba, String french) {
@@ -333,23 +404,21 @@ public class DetectionController {
 
         String className = result.className == null ? "" : result.className.toLowerCase(Locale.ROOT);
         String healthStatus = result.healthStatus == null ? "" : result.healthStatus.toLowerCase(Locale.ROOT);
-
-        if ("diseased".equals(healthStatus) || "injured".equals(healthStatus)) {
+        if ("disease".equals(healthStatus) || "diseased".equals(healthStatus) || "injured".equals(healthStatus)) {
             return true;
         }
-        if (result.severity == ObjectDetectionService.Severity.HIGH || result.severity == ObjectDetectionService.Severity.CRITICAL) {
+        if (result.severity == ObjectDetectionService.Severity.HIGH
+                || result.severity == ObjectDetectionService.Severity.CRITICAL) {
             return true;
         }
         if (className.contains("disease") || className.contains("damage") || className.contains("broken")
-                || className.contains("leaf") && (className.contains("spot") || className.contains("blight") || className.contains("rot") || className.contains("damage"))
+                || className.contains("leaf") && (className.contains("spot") || className.contains("blight")
+                || className.contains("rot") || className.contains("damage"))
                 || className.contains("pest") || className.contains("fungus") || className.contains("rot")) {
             return true;
         }
-        if (className.contains("person") || className.contains("human") || className.contains("animal")
-                || className.contains("vehicle") || className.contains("intruder") || className.contains("thief")) {
-            return true;
-        }
-        return false;
+        return className.contains("person") || className.contains("human") || className.contains("animal")
+                || className.contains("vehicle") || className.contains("intruder") || className.contains("thief");
     }
 
     private static String escapeHtml(String value) {
@@ -374,6 +443,18 @@ public class DetectionController {
         body.put("success", false);
         body.put("error", msg);
         return ResponseEntity.badRequest().body(body);
+    }
+
+    private static ResponseEntity<Map<String, Object>> insufficientTokens(BigDecimal balance) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("success", false);
+        body.put("aiTokensAvailable", false);
+        body.put("aiTokenBalance", balance);
+        body.put("requiredAiTokens", BigDecimal.TEN);
+        body.put("warning", "Warning: insufficient AI token balance. Please top up your AI tokens.");
+        body.put("warningCode", "AI_TOKENS_INSUFFICIENT");
+        body.put("error", "Insufficient AI token balance. Please top up your AI tokens.");
+        return ResponseEntity.status(402).body(body);
     }
 
     private static ResponseEntity<Map<String, Object>> serviceUnavailable(String msg) {
