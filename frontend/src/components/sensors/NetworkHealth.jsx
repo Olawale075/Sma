@@ -55,7 +55,7 @@ function NetworkHealth() {
 
             <div className="flex items-center gap-2">
 
-              <FaWifi className="text-blue-600" />
+              <FaWifi className="text-green-700" />
 
               Signal Strength
 
@@ -67,7 +67,7 @@ function NetworkHealth() {
 
           </div>
 
-          <ProgressBar value={95} color="bg-blue-600" />
+          <ProgressBar value={95} color="bg-green-600" />
 
         </div>
 

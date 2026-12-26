@@ -160,7 +160,7 @@ function SignupForm() {
         </h1>
 
         <p className="mt-2 text-gray-500">
-          Set up your AgriAI account and farm profile.
+          Set up your FarmerEye account and farm profile.
         </p>
       </div>
 

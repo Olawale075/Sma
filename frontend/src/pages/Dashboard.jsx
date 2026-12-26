@@ -3,10 +3,10 @@ import { useRef, useState } from "react";
 import Sidebar from "../components/dashboard/Sidebar";
 import Topbar from "../components/dashboard/Topbar";
 import StatsCards from "../components/dashboard/StatsCards";
-import FarmMap from "../components/dashboard/FarmMap";
 import RecentAlerts from "../components/dashboard/RecentAlerts";
 import AIInsight from "../components/dashboard/AIInsight";
 import CameraStream from "../components/sensors/CameraStream";
+import SensorGrid from "../components/sensors/SensorGrid";
 
 function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -14,20 +14,15 @@ function Dashboard() {
   // Sensor connection state
   const [sensorConnected, setSensorConnected] = useState(false);
   
-  // Used when the user manually clicks Connect Sensor
-  const [connectRequest, setConnectRequest] = useState(0);
-  
   const cameraRef = useRef(null);
 
   return (
-    <div className="flex bg-gray-50 min-h-screen">
+    <div className="flex min-h-screen bg-[#f7f7f1]">
 
       <Sidebar
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         sensorConnected={sensorConnected}
-        setSensorConnected={setSensorConnected}
-        setConnectRequest={setConnectRequest}
         cameraRef={cameraRef}
       />
 
@@ -37,14 +32,16 @@ function Dashboard() {
 
         <StatsCards />
 
+        <div className="mt-8">
+          <SensorGrid />
+        </div>
+
         <div className="grid lg:grid-cols-3 gap-8 mt-8">
 
           <div className="lg:col-span-2">
-            {/* <FarmMap /> */}
             <CameraStream
               ref={cameraRef}
               setSensorConnected={setSensorConnected}
-              connectRequest={connectRequest}
             />
           </div>
 
@@ -54,14 +51,6 @@ function Dashboard() {
           </div>
 
         </div>
-
-        {/* <div className="grid lg:grid-cols-2 gap-8 mt-8">
-
-          <DiseaseChart />
-
-          <SensorTable />
-
-        </div> */}
 
       </main>
 

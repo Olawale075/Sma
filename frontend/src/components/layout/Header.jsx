@@ -1,44 +1,34 @@
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import {
-  FaBars,
-  FaTimes,
-} from "react-icons/fa";
+import { FaBars, FaTimes } from "react-icons/fa";
+
+import BrandMark from "../BrandMark";
 
 const navLinks = [
   { name: "Home", path: "/" },
-  { name: "Features", path: "#features" },
+  { name: "Features", path: "/#features" },
   { name: "Dashboard", path: "/dashboard" },
-  { name: "How It Works", path: "#how-it-works" },
+  { name: "How it works", path: "/#how-it-works" },
   { name: "About", path: "/about" },
-  // { name: "Contact", path: "/contact" },
 ];
 
 function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="fixed top-0 left-0 z-50 w-full bg-[#FFFFFF99] shadow-sm backdrop-blur-md">
-      
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-6 lg:px-10">
-
-        {/* Logo */}
-        <Link
-          to="/"
-          onClick={() => setMenuOpen(false)}
-          className="text-4xl font-extrabold text-green-700"
-        >
-          AgriAI
+    <header className="sticky top-0 z-50 border-b border-stone-200/80 bg-[#f7f7f1]/95 backdrop-blur-xl">
+      <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-5 sm:px-8">
+        <Link to="/" onClick={() => setMenuOpen(false)} aria-label="FarmerEye home">
+          <BrandMark />
         </Link>
 
-        {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-8 lg:flex">
+        <nav className="hidden items-center gap-1 lg:flex" aria-label="Main navigation">
           {navLinks.map((item) =>
-            item.path.startsWith("#") ? (
+            item.path.includes("#") ? (
               <a
                 key={item.name}
                 href={item.path}
-                className="font-semibold text-[#40493D] transition hover:text-green-700"
+                className="rounded-full px-4 py-2 text-sm font-semibold text-stone-600 transition hover:bg-green-50 hover:text-green-800"
               >
                 {item.name}
               </a>
@@ -47,9 +37,11 @@ function Header() {
                 key={item.name}
                 to={item.path}
                 className={({ isActive }) =>
-                  isActive
-                    ? "font-semibold text-[#0D631B]"
-                    : "font-semibold text-[#40493D] transition hover:text-green-700"
+                  `rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    isActive
+                      ? "bg-green-100 text-green-800"
+                      : "text-stone-600 hover:bg-green-50 hover:text-green-800"
+                  }`
                 }
               >
                 {item.name}
@@ -58,47 +50,39 @@ function Header() {
           )}
         </nav>
 
-        {/* Desktop Buttons */}
-        <div className="hidden items-center gap-4 lg:flex">
-          <Link
-            to="/login"
-            className="font-medium text-[#0D631B] hover:text-green-900"
-          >
-            Login
+        <div className="hidden items-center gap-5 lg:flex">
+          <Link to="/login" className="text-sm font-semibold text-green-800 hover:text-green-950">
+            Sign in
           </Link>
-
           <Link
             to="/signup"
-            className="rounded-full bg-green-700 px-5 py-2 text-white transition hover:bg-green-800"
+            className="rounded-full bg-green-800 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-green-950"
           >
-            Sign Up
+            Start monitoring
           </Link>
         </div>
 
-        {/* Mobile Menu Button */}
         <button
-          onClick={() => setMenuOpen(!menuOpen)}
-          className="text-2xl text-green-700 lg:hidden"
-          aria-label="Toggle menu"
+          type="button"
+          onClick={() => setMenuOpen((open) => !open)}
+          className="rounded-xl p-3 text-xl text-green-800 hover:bg-green-100 lg:hidden"
+          aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={menuOpen}
         >
           {menuOpen ? <FaTimes /> : <FaBars />}
         </button>
-
       </div>
 
-      {/* ================= MOBILE MENU ================= */}
       {menuOpen && (
-        <div className="border-t border-green-100 bg-white shadow-lg lg:hidden">
-
-          <nav className="flex flex-col px-6 py-5">
-
+        <div className="border-t border-stone-200 bg-[#f7f7f1] px-5 py-4 shadow-lg lg:hidden">
+          <nav className="mx-auto flex max-w-7xl flex-col" aria-label="Mobile navigation">
             {navLinks.map((item) =>
-              item.path.startsWith("#") ? (
+              item.path.includes("#") ? (
                 <a
                   key={item.name}
                   href={item.path}
                   onClick={() => setMenuOpen(false)}
-                  className="border-b border-gray-100 py-4 font-semibold text-[#40493D] transition hover:text-green-700"
+                  className="border-b border-stone-200 py-3 font-semibold text-stone-700"
                 >
                   {item.name}
                 </a>
@@ -108,10 +92,8 @@ function Header() {
                   to={item.path}
                   onClick={() => setMenuOpen(false)}
                   className={({ isActive }) =>
-                    `border-b border-gray-100 py-4 font-semibold transition ${
-                      isActive
-                        ? "text-green-700"
-                        : "text-[#40493D] hover:text-green-700"
+                    `border-b border-stone-200 py-3 font-semibold ${
+                      isActive ? "text-green-800" : "text-stone-700"
                     }`
                   }
                 >
@@ -119,33 +101,25 @@ function Header() {
                 </NavLink>
               )
             )}
-
-            {/* Mobile Buttons */}
-            <div className="flex flex-col gap-3 pt-5">
-
+            <div className="flex gap-3 pt-4">
               <Link
                 to="/login"
                 onClick={() => setMenuOpen(false)}
-                className="rounded-lg border border-green-700 py-3 text-center font-semibold text-green-700"
+                className="flex-1 rounded-xl border border-green-800 px-4 py-3 text-center font-semibold text-green-800"
               >
-                Login
+                Sign in
               </Link>
-
               <Link
                 to="/signup"
                 onClick={() => setMenuOpen(false)}
-                className="rounded-lg bg-green-700 py-3 text-center font-semibold text-white transition hover:bg-green-800"
+                className="flex-1 rounded-xl bg-green-800 px-4 py-3 text-center font-semibold text-white"
               >
-                Sign Up
+                Get started
               </Link>
-
             </div>
-
           </nav>
-
         </div>
       )}
-
     </header>
   );
 }

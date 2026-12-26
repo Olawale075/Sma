@@ -7,6 +7,7 @@ function SensorCard({
   footerRight,
   status = "LIVE",
   statusColor = "bg-green-100 text-green-700",
+  statusDotColor = "bg-green-500",
 }) {
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100 hover:shadow-lg transition-all duration-300">
@@ -22,7 +23,7 @@ function SensorCard({
         <span
           className={`flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${statusColor}`}
         >
-          <span className="h-2 w-2 rounded-full bg-green-500 animate-pulse"></span>
+          <span className={`h-2 w-2 rounded-full ${statusDotColor}`}></span>
 
           {status}
         </span>

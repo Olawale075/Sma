@@ -1,48 +1,37 @@
-import { FaFacebook, FaTwitter, FaLinkedin } from "react-icons/fa";
+import { Link } from "react-router-dom";
+import { FaFacebook, FaLinkedin, FaTwitter } from "react-icons/fa";
+
+import BrandMark from "../BrandMark";
 
 function Footer() {
   return (
-    <footer className="bg-gray-200 py-10">
-
-      <div className="max-w-7xl mx-auto px-6 flex flex-col lg:flex-row justify-between items-center gap-8">
-
+    <footer className="bg-green-950 py-12 text-white">
+      <div className="mx-auto flex max-w-7xl flex-col gap-10 px-6 lg:flex-row lg:items-center lg:justify-between">
         <div>
-
-          <h2 className="text-4xl font-bold text-green-700">
-            AgriAI
-          </h2>
-
-          <p className="text-gray-600 mt-2">
-            Revolutionizing the way the world grows food through
-            intelligent agriculture.
+          <Link to="/" aria-label="FarmerEye home">
+            <BrandMark light />
+          </Link>
+          <p className="mt-4 max-w-md text-sm leading-6 text-green-100/75">
+            Clearer field signals for healthier crops and more confident growing.
           </p>
-
         </div>
 
-        <div className="flex gap-8 text-gray-600">
+        <nav className="flex flex-wrap gap-x-7 gap-y-3 text-sm text-green-100/80" aria-label="Footer">
+          <Link to="/about" className="hover:text-white">About FarmerEye</Link>
+          <Link to="/contact" className="hover:text-white">Contact</Link>
+          <Link to="/login" className="hover:text-white">Sign in</Link>
+          <Link to="/signup" className="hover:text-white">Create account</Link>
+        </nav>
 
-          <a href="#">Documentation</a>
-
-          <a href="#">Research</a>
-
-          <a href="#">Privacy Policy</a>
-
-          <a href="#">Terms</a>
-
+        <div className="flex gap-4 text-xl text-lime-200">
+          <a href="#" aria-label="FarmerEye on Facebook"><FaFacebook /></a>
+          <a href="#" aria-label="FarmerEye on Twitter"><FaTwitter /></a>
+          <a href="#" aria-label="FarmerEye on LinkedIn"><FaLinkedin /></a>
         </div>
-
-        <div className="flex gap-4 text-green-700 text-xl">
-
-          <FaFacebook />
-
-          <FaTwitter />
-
-          <FaLinkedin />
-
-        </div>
-
       </div>
-
+      <p className="mx-auto mt-10 max-w-7xl border-t border-white/10 px-6 pt-5 text-xs text-green-100/50">
+        © {new Date().getFullYear()} FarmerEye. Built for the people who grow our food.
+      </p>
     </footer>
   );
 }

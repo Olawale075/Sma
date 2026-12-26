@@ -30,12 +30,12 @@ function StatsCards() {
       />
 
       <StatCard
-        icon={<FaBroadcastTower className="text-blue-600" />}
+        icon={<FaBroadcastTower className="text-green-700" />}
         title="Active Sensors"
         value="24"
         status="Online"
-        statusColor="text-blue-600"
-        iconBg="bg-blue-100"
+        statusColor="text-green-700"
+        iconBg="bg-green-100"
       />
 
       <StatCard

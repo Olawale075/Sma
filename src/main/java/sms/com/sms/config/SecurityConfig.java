@@ -65,6 +65,7 @@ public class SecurityConfig {
                                 "/gas-detectors/user/getDetector/**",
                                 "/gas-detectors/device/update/**",
                                 "/api/**",
+                                "/sensor-stream",
                                 "/gas-detectors/users/**",
                                 "/camera-stream/**",
                                 "/ws/**",

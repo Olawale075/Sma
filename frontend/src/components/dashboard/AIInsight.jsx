@@ -3,7 +3,7 @@ function AIInsight() {
     <div className="bg-green-50 rounded-2xl shadow-sm p-6 mt-6">
 
       <h2 className="text-xl font-bold text-green-700">
-        AgriAI Insight
+        FarmerEye Insight
       </h2>
 
       <p className="text-gray-600 mt-4 leading-8">

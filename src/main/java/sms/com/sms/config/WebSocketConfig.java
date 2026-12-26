@@ -13,9 +13,12 @@ import org.springframework.web.socket.server.standard.ServletServerContainerFact
 public class WebSocketConfig implements WebSocketConfigurer {
 
     private final CameraWebSocketHandler cameraWebSocketHandler;
+    private final SensorDataWebSocketHandler sensorDataWebSocketHandler;
 
-    public WebSocketConfig(CameraWebSocketHandler cameraWebSocketHandler) {
+    public WebSocketConfig(CameraWebSocketHandler cameraWebSocketHandler,
+                           SensorDataWebSocketHandler sensorDataWebSocketHandler) {
         this.cameraWebSocketHandler = cameraWebSocketHandler;
+        this.sensorDataWebSocketHandler = sensorDataWebSocketHandler;
     }
 
     @Override
@@ -28,6 +31,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
                 .addHandler(cameraWebSocketHandler,
                         "/camera-stream",
                         "/camera-stream/**")
+                .addHandler(sensorDataWebSocketHandler, "/sensor-stream")
                 .setAllowedOrigins("*");
     }
 

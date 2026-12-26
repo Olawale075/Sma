@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import Header from "../components/layout/Header";
+import Footer from "../components/layout/Footer";
 import {
   FaBrain,
   FaBroadcastTower,
@@ -29,12 +30,12 @@ function About() {
   return (
     <>
     <Header />
-    <div className="min-h-screen bg-[#F4FAF6] text-gray-800">
+    <div className="min-h-screen bg-[#f7f7f1] text-gray-800">
 
       {/* Hero */}
       <section className="px-6 py-24 text-center md:py-32">
         <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-green-700">
-          About AgriAI
+          About FarmerEye
         </p>
 
         <h1 className="mx-auto max-w-3xl text-4xl font-extrabold text-gray-900 md:text-5xl">
@@ -43,7 +44,7 @@ function About() {
         </h1>
 
         <p className="mx-auto mt-6 max-w-2xl leading-7 text-gray-600">
-          AgriAI combines artificial intelligence, IoT sensors, and
+          FarmerEye brings together crop observations, connected sensors, and
           environmental data to help farmers detect crop diseases early and
           make better farming decisions.
         </p>
@@ -54,7 +55,7 @@ function About() {
         <div className="mx-auto max-w-6xl">
           <div className="mb-10 text-center">
             <h2 className="text-3xl font-bold text-gray-900">
-              What AgriAI Does
+              What FarmerEye Does
             </h2>
 
             <p className="mt-3 text-gray-600">
@@ -66,7 +67,7 @@ function About() {
             {features.map((feature) => (
               <div
                 key={feature.title}
-                className="rounded-2xl border border-green-100 bg-[#F4FAF6] p-6"
+                className="rounded-2xl border border-green-100 bg-[#f7f7f1] p-6"
               >
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-100 text-xl text-green-700">
                   {feature.icon}
@@ -109,6 +110,7 @@ function About() {
       </section>
 
     </div>
+    <Footer />
     </>
   );
 }

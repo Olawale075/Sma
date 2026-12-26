@@ -1,4 +1,5 @@
 import Header from "../components/layout/Header";
+import Footer from "../components/layout/Footer";
 import {
   FaEnvelope,
   FaPhone,
@@ -10,7 +11,7 @@ function Contact() {
   return (
     <>
     <Header />
-    <div className="min-h-screen bg-[#F4FAF6] text-gray-800">
+    <div className="min-h-screen bg-[#f7f7f1] text-gray-800">
 
       {/* Hero */}
       <section className="px-6 py-20 text-center md:py-24">
@@ -20,11 +21,11 @@ function Contact() {
 
         <h1 className="mx-auto max-w-2xl text-4xl font-extrabold text-gray-900 md:text-5xl">
           Let's Talk About{" "}
-          <span className="text-green-700">AgriAI</span>
+          <span className="text-green-700">FarmerEye</span>
         </h1>
 
         <p className="mx-auto mt-5 max-w-xl leading-7 text-gray-600">
-          Have a question, suggestion, or need help with AgriAI? Send us a
+          Have a question, suggestion, or need help with FarmerEye? Send us a
           message and we'll be happy to hear from you.
         </p>
       </section>
@@ -41,7 +42,7 @@ function Contact() {
 
             <p className="mt-3 leading-6 text-green-50">
               We are here to help you learn more about intelligent farming
-              and the AgriAI system.
+              and the FarmerEye platform.
             </p>
 
             <div className="mt-8 space-y-6">
@@ -52,12 +53,8 @@ function Contact() {
                 </div>
 
                 <div>
-                  <p className="text-sm text-green-100">
-                    Email
-                  </p>
-                  <p className="font-medium">
-                    support@agriai.com
-                  </p>
+                  <p className="text-sm text-green-100">Email</p>
+                  <p className="font-medium">Use the message form</p>
                 </div>
               </div>
 
@@ -152,6 +149,7 @@ function Contact() {
         </div>
       </section>
     </div>
+    <Footer />
     </>
   );
 }
