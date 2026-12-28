@@ -765,7 +765,7 @@
                         <h2>Site environment</h2>
                         <p>Track environmental signals across farms, campuses, and facilities.</p>
                     </div>
-                    <button class="secondary sm" onclick="requestSensorData()">🔄 Refresh</button>
+                    <button class="secondary sm" onclick="reconnectSensorStream()">↻ Reconnect</button>
                 </div>
 
                 <div class="sensor-data">
@@ -828,6 +828,7 @@
     const BACKEND_HOST = "fireeyes-detector-ib01.onrender.com";
 
     const API_URL = "https://" + BACKEND_HOST;
+    const SENSOR_STREAM_URL = "wss://crop-disease-detector-8nqt.onrender.com/sensor-stream";
 
     const LOCATION  = "Field_A";
     let   FOCUS     = "General";   // universal by default
@@ -840,7 +841,7 @@
      *  MAC ADDRESS
      *  Persisted in localStorage so the operator only enters it once.
      *  Expected format: "3C:71:BF:12:AB:CD" (any case, colon-separated).
-     *  If empty, the legacy "/camera-stream" endpoint is used.
+     *  The sensor WebSocket uses a shared endpoint; this MAC does not change its URL.
      * ---------------------------------------------------------------- */
     const MAC_STORAGE_KEY = "smartEyes.cameraMac";
     let   MAC_ADDRESS = localStorage.getItem(MAC_STORAGE_KEY) || "";
@@ -871,12 +872,9 @@
         return v.match(/.{1,2}/g).join(":");
     }
 
-    /** Build the WebSocket URL based on the current MAC. */
+    /** The sensor stream is a shared endpoint; device identity is in each reading. */
     function buildWsUrl() {
-        const mac = normalizeMac(MAC_ADDRESS);
-        return mac
-            ? "wss://" + BACKEND_HOST + "/camera-stream/" + mac
-            : "wss://" + BACKEND_HOST + "/camera-stream";
+        return SENSOR_STREAM_URL;
     }
 
     /* ================================================================
@@ -884,7 +882,6 @@
      * ================================================================ */
     let socket = null;
     let reconnectTimer = null;
-    let heartbeatTimer = null;
     let reconnectAttempts = 0;
 
     let currentVideoUrl = null;
@@ -1014,13 +1011,12 @@
     function onMacAddressChange(value) {
         const trimmed = (value || "").trim();
 
-        // Empty -> clear MAC and use legacy path
+        // The MAC identifies a device; it does not change the shared sensor-stream URL.
         if (trimmed === "") {
             MAC_ADDRESS = "";
             localStorage.removeItem(MAC_STORAGE_KEY);
             updateMacUI();
-            addLog("mac", "MAC cleared — using legacy /camera-stream endpoint");
-            reconnectWithNewMac();
+            addLog("mac", "Device MAC cleared");
             return;
         }
 
@@ -1043,21 +1039,6 @@
         updateMacUI();
         addLog("mac", "MAC set to " + MAC_ADDRESS);
         addLog("info", "Device ID is now: " + getDeviceId());
-
-        reconnectWithNewMac();
-    }
-
-    function reconnectWithNewMac() {
-        if (socket && (socket.readyState === WebSocket.OPEN ||
-            socket.readyState === WebSocket.CONNECTING)) {
-            addLog("info", "Reconnecting with new WebSocket URL…");
-            try { socket.close(); } catch (e) {}
-            // The onclose handler will schedule a reconnect; force it a bit sooner.
-            setTimeout(() => {
-                if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-                connectWebSocket();
-            }, 300);
-        }
     }
 
     /* ================================================================
@@ -1083,16 +1064,13 @@
         socket.onopen = () => {
             reconnectAttempts = 0;
             setConnectionUI(true);
-            addLog("success", "WebSocket connected");
-            registerDevice();
-            startHeartbeat();
-            startFpsCounter();
+            addLog("success", "Sensor WebSocket connected");
+            socket.send(JSON.stringify({ type: "subscribe" }));
+            addLog("info", "Subscribed to sensor readings");
         };
 
         socket.onclose = (ev) => {
             setConnectionUI(false);
-            stopHeartbeat();
-            stopFpsCounter();
             addLog("error", `WebSocket closed (code ${ev.code})`);
             scheduleReconnect();
         };
@@ -1130,27 +1108,6 @@
         connectionText.textContent = connected ? "Connected" : "Disconnected";
         $("headerConnectionText").textContent = connected ? "Online" : "Offline";
         $("deviceConnectionValue").textContent = connected ? "Online" : "Offline";
-    }
-
-    /* ================================================================
-     *  HEARTBEAT
-     * ================================================================ */
-    function startHeartbeat() {
-        stopHeartbeat();
-        heartbeatTimer = setInterval(() => {
-            if (socket && socket.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({
-                    type: "ping",
-                    deviceId: getDeviceId(),
-                    device_id: getDeviceId(),
-                    macAddress: MAC_ADDRESS || ""
-                }));
-            }
-        }, 25_000);
-    }
-    function stopHeartbeat() {
-        if (heartbeatTimer) clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
     }
 
     /* ================================================================
@@ -1216,45 +1173,12 @@
         return (bytes / (1024 * 1024)).toFixed(2) + " MB";
     }
 
-    /* ================================================================
-     *  REGISTRATION
-     * ================================================================ */
-    function registerDevice() {
-        if (!socket || socket.readyState !== WebSocket.OPEN) return;
-
-        const id = getDeviceId();
-
-        const message = {
-            type: "register",
-            deviceId: id,                    // <-- MAC when set
-            device_id: id,                   // legacy casing
-            macAddress: MAC_ADDRESS || "",   // <-- MAC field
-            location: LOCATION,
-            focus: FOCUS,
-            language: AI_LANGUAGE,
-            cropType: FOCUS                  // legacy alias
-        };
-
-        socket.send(JSON.stringify(message));
-        addLog("info",
-            `Registered device (focus: ${FOCUS}, language: ${AI_LANGUAGE}${MAC_ADDRESS ? ", MAC " + MAC_ADDRESS : ""})`);
-    }
-
     function onFocusChange(value) {
         FOCUS = value || "General";
         $("cropTypeValue").textContent = FOCUS;
         $("headerFocusPill").textContent = "Focus: " + FOCUS;
-
-        if (socket && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({
-                type: "set_focus",
-                focus: FOCUS,
-                deviceId: getDeviceId(),
-                device_id: getDeviceId()
-            }));
-            addLog("info", "Focus changed → " + FOCUS);
-            showToast("AI focus: " + FOCUS, "info");
-        }
+        addLog("info", "AI focus changed → " + FOCUS);
+        showToast("AI focus: " + FOCUS, "info");
     }
 
     function onLanguageChange(value) {
@@ -1266,14 +1190,6 @@
 
         AI_LANGUAGE = value;
         localStorage.setItem(LANGUAGE_STORAGE_KEY, AI_LANGUAGE);
-        if (socket && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({
-                type: "set_language",
-                language: AI_LANGUAGE,
-                deviceId: getDeviceId(),
-                device_id: getDeviceId()
-            }));
-        }
         addLog("info", "AI response language changed to " + AI_LANGUAGE);
         showToast("AI language: " + $("languageSelect").selectedOptions[0].text, "info");
     }
@@ -1307,18 +1223,20 @@
         const type = json.type || json.messageType || json.event;
 
         switch (type) {
-            case "pong":
-                addLog("info", "Heartbeat received");
+            case "connected":
+                addLog("success", json.message || "Sensor stream ready");
                 break;
 
-            case "ping":
-                if (socket && socket.readyState === WebSocket.OPEN) {
-                    socket.send(JSON.stringify({
-                        type: "pong",
-                        deviceId: getDeviceId(),
-                        device_id: getDeviceId()
-                    }));
-                }
+            case "sensor_reading":
+                handleSensorMessage(json);
+                break;
+
+            case "error":
+                addLog("error", json.message || "Sensor stream returned an error");
+                break;
+
+            case "pong":
+                addLog("info", "Heartbeat received");
                 break;
 
             case "system":
@@ -1668,44 +1586,20 @@
     /* ================================================================
      *  STREAM / CAPTURE / STATUS
      * ================================================================ */
+    function showCameraUnavailable() {
+        showToast("Camera commands are unavailable on the sensor stream.", "info");
+    }
+
     function startStream() {
-        if (!isSocketOpen()) { showToast("WebSocket not connected", "error"); return; }
-        const id = getDeviceId();
-        socket.send(JSON.stringify({
-            type: "start_stream",
-            deviceId: id,
-            device_id: id
-        }));
-        streamActive = true;
-        addLog("success", "Start stream command sent to " + id);
+        showCameraUnavailable();
     }
 
     function stopStream() {
-        if (!isSocketOpen()) return;
-        const id = getDeviceId();
-        socket.send(JSON.stringify({
-            type: "stop_stream",
-            deviceId: id,
-            device_id: id
-        }));
-        streamActive = false;
-        stopPeriodicDetection();
-        videoStream.style.display = "none";
-        videoHud.style.display = "none";
-        overlayCanvas.style.display = "none";
-        videoPlaceholder.style.display = "block";
-        addLog("info", "Stop stream command sent to " + id);
+        showCameraUnavailable();
     }
 
     function captureImage() {
-        if (!isSocketOpen()) { showToast("WebSocket not connected", "error"); return; }
-        const id = getDeviceId();
-        socket.send(JSON.stringify({
-            type: "capture",
-            deviceId: id,
-            device_id: id
-        }));
-        addLog("info", "Capture command sent to " + id);
+        showCameraUnavailable();
     }
 
     // Periodic capture/detection helpers
@@ -1744,29 +1638,16 @@
     }
 
     function getStatus() {
-        if (!isSocketOpen()) { showToast("WebSocket not connected", "error"); return; }
-        const id = getDeviceId();
-        socket.send(JSON.stringify({
-            type: "status",
-            deviceId: id,
-            device_id: id
-        }));
-        addLog("info", "Status request sent for " + id);
+        showCameraUnavailable();
     }
 
-    function requestSensorData() {
-        if (!isSocketOpen()) { showToast("WebSocket not connected", "error"); return; }
-        const id = getDeviceId();
-        socket.send(JSON.stringify({
-            type: "get_sensor",
-            deviceId: id,
-            device_id: id
-        }));
-        addLog("sensor", "Sensor data requested from " + id);
-    }
-
-    function isSocketOpen() {
-        return socket && socket.readyState === WebSocket.OPEN;
+    function reconnectSensorStream() {
+        if (socket && (socket.readyState === WebSocket.OPEN ||
+            socket.readyState === WebSocket.CONNECTING)) {
+            socket.close();
+            return;
+        }
+        connectWebSocket();
     }
 
     /* ================================================================
@@ -1863,15 +1744,15 @@
     // MAC + DEVICE_ID initialization
     updateMacUI();
     addLog("mac", MAC_ADDRESS
-        ? `Camera MAC loaded: ${MAC_ADDRESS}`
-        : "No MAC set — using legacy /camera-stream endpoint");
+        ? `Device MAC loaded: ${MAC_ADDRESS}`
+        : "No device MAC set");
+    addLog("info", "Sensor stream: " + SENSOR_STREAM_URL);
     addLog("info", "Active device ID: " + getDeviceId());
 
     addLog("info", "smartEyes control center starting…");
     connectWebSocket();
 
     window.addEventListener("beforeunload", () => {
-        stopHeartbeat();
         stopFpsCounter();
         if (reconnectTimer) clearTimeout(reconnectTimer);
         if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
