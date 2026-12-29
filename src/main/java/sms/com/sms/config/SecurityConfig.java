@@ -2,6 +2,7 @@ package sms.com.sms.config;
 
 import org.springframework.http.HttpMethod;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -25,11 +26,15 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import sms.com.sms.service.UserService;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 @Configuration
 public class SecurityConfig {
+
+    @Value("${CORS_ALLOWED_ORIGINS:}")
+    private String additionalAllowedOrigins;
 
     private final UserDetailsService userDetailsService;
 
@@ -126,8 +131,7 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        // ✅ Use allowedOriginPatterns
-        configuration.setAllowedOriginPatterns(Arrays.asList(
+        List<String> allowedOrigins = new ArrayList<>(Arrays.asList(
                 "http://localhost:*",
                 "http://127.0.0.1:*",
                 "http://192.168.*:*",
@@ -136,8 +140,15 @@ public class SecurityConfig {
                 "https://crop-disease-detector-8nqt.onrender.com",
                 "https://crop-detect-aq7x.onrender.com",
                 "https://agriai-elg2.onrender.com",
+                "https://farmereyes.onrender.com",
                 "https://github.com/gilmaimon/TinyWebsockets"
         ));
+        for (String origin : additionalAllowedOrigins.split(",")) {
+            if (!origin.trim().isEmpty()) {
+                allowedOrigins.add(origin.trim());
+            }
+        }
+        configuration.setAllowedOriginPatterns(allowedOrigins);
 
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type"));

@@ -121,14 +121,7 @@ function SignupForm() {
         farmSize: String(formData.farmSize),
       };
 
-      console.log("SIGNUP REQUEST");
-      console.log("URL:", "https://crop-disease-detector-8nqt.onrender.com/user/CreateUser");
-      console.log("Payload:", signupData);
-
-      const response = await signup(signupData);
-
-      console.log("SIGNUP SUCCESS");
-      console.log("Response:", response);
+      await signup(signupData);
 
       // REDIRECT TO LOGIN
       navigate("/login", {

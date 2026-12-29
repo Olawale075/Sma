@@ -1,4 +1,4 @@
-const API_URL = "https://crop-disease-detector-8nqt.onrender.com";
+import { API_URL } from "./api";
 
 // LOGIN
 export async function login(phoneNumber, password) {
@@ -19,9 +19,6 @@ export async function login(phoneNumber, password) {
   const data = contentType?.includes("application/json")
     ? await response.json()
     : await response.text();
-
-  console.log(" LOGIN RESPONSE ");
-  console.log(data);
 
   if (!response.ok) {
     throw new Error(
@@ -218,11 +215,6 @@ export async function getCurrentUser() {
 
 // SIGNUP
 export async function signup(userData) {
-  console.log("========== SIGNUP API REQUEST ==========");
-  console.log("URL:", `${API_URL}/user/CreateUser`);
-  console.log("Body:", userData);
-  console.log("========================================");
-
   const response = await fetch(
     `${API_URL}/user/CreateUser`,
     {

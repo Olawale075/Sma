@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { API_URL, API_WS_URL } from "../../services/api";
 
 const CameraStream = forwardRef(function CameraStream(
   { setSensorConnected, connectRequest },
@@ -19,9 +20,11 @@ const CameraStream = forwardRef(function CameraStream(
 
   // SERVER CONFIGURATION
 
-  const WS_URL = "wss://crop-disease-detector-8nqt.onrender.com/camera-stream";
-  const SERVER_HOST = "crop-disease-detector-8nqt.onrender.com";
-  const SERVER_PORT = "443";
+  const WS_URL = `${API_WS_URL}/camera-stream`;
+  const apiAddress = new URL(API_URL);
+  const SERVER_HOST = apiAddress.hostname;
+  const SERVER_PORT =
+    apiAddress.port || (apiAddress.protocol === "https:" ? "443" : "80");
 
   
   // CONNECT
